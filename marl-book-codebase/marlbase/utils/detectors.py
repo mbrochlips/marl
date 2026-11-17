@@ -76,12 +76,14 @@ class CoordinationDetector(nn.Module):
         n_agents: int,
         confidence_lambda: float = 0.35,
         window_size: int = 10,
+        thresh: float = 0.5,
     ):
         super().__init__()
         self.channel_names = list(channel_names)
         self.n_channels, self.n_agents = len(self.channel_names), n_agents
         self.confidence_lambda = confidence_lambda
         self.window_size = window_size
+        self.thresh = thresh
         self.channel_to_idx = {name: i for i, name in enumerate(self.channel_names)}
 
         self.register_buffer("solo_returns", torch.zeros(self.n_channels, self.window_size))
@@ -161,13 +163,13 @@ class CoordinationDetector(nn.Module):
 
         confidence = 1.0 - torch.exp(-self.confidence_lambda * self.cumulative_joint_events)
         self.coordination_scores.copy_(normalized_surplus * confidence)
-        return self.coordination_scores
+        return self.get_scores()
 
     def get_scores_dict(self) -> Dict[str, float]:
-        return dict(zip(self.channel_names, self.coordination_scores.tolist()))
+        return dict(zip(self.channel_names, self.get_scores().tolist()))
 
     def get_scores(self) -> torch.Tensor:
-        return self.coordination_scores
+        return torch.where(self.coordination_scores > self.thresh, self.coordination_scores, 0.0)
 
 class DummyDetector(CoordinationDetector):
     def __init__(self, channel_names: Sequence[str], n_agents: int, confidence_lambda: float = 0.35):

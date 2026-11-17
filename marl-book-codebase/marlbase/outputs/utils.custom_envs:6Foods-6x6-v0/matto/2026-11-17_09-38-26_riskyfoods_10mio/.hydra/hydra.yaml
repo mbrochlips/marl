@@ -122,14 +122,14 @@ hydra:
     hydra:
     - hydra.mode=RUN
     task:
-    - +algorithm=optimappo
-    - env.name=utils.custom_envs:6Foods-SReward-6x6-v0
+    - +algorithm=matto
+    - env.name=utils.custom_envs:6Foods-6x6-v0
     - env.time_limit=50
     - seed=1
   job:
     name: run
     chdir: true
-    override_dirname: +algorithm=optimappo,env.name=utils.custom_envs:6Foods-SReward-6x6-v0,env.time_limit=50,seed=1
+    override_dirname: +algorithm=matto,env.name=utils.custom_envs:6Foods-6x6-v0,env.time_limit=50,seed=1
     id: ???
     num: ???
     config_name: default
@@ -154,9 +154,9 @@ hydra:
     - path: ''
       schema: structured
       provider: schema
-    output_dir: /zhome/36/1/204745/marl/marl-book-codebase/marlbase/outputs/utils.custom_envs:6Foods-SReward-6x6-v0/optimappo/2026-11-16_16-16-57
+    output_dir: /zhome/36/1/204745/marl/marl-book-codebase/marlbase/outputs/utils.custom_envs:6Foods-6x6-v0/matto/2026-11-17_09-38-26
     choices:
-      algorithm: optimappo
+      algorithm: matto
       logger: filesystemlogger
       hydra/env: default
       hydra/callbacks: null

@@ -1,16 +1,16 @@
 seed: 1
 algorithm:
-  total_steps: 5000000
+  total_steps: 10000000
   log_interval: 10000
-  save_interval: 1000000
-  eval_interval: 100000
+  save_interval: 2000000
+  eval_interval: 200000
   eval_episodes: 100
-  video_interval: 1000000
+  video_interval: 2000000
   video_frames: 200
-  _target_: ac.train.main
-  name: optimappo
+  _target_: decomp_ac.train.main
+  name: matto
   model:
-    _target_: ac.model.OptiPPONetwork
+    _target_: decomp_ac.model.TransformerCriticOTMAPPONetwork
     actor:
       layers:
       - 128
@@ -20,29 +20,31 @@ algorithm:
       use_rnn: false
     critic:
       centralised: true
-      layers:
-      - 128
-      - 128
-      parameter_sharing: true
-      use_orthogonal_init: true
-      use_rnn: false
+      team_residual_readout: false
+      optimistic_targets: true
     device: cuda
+  critic_d_model: 128
+  critic_n_heads: 4
+  critic_d_ffn: 256
+  n_state_tokens: 4
+  optimism_alpha: 0.1
+  ppo_epochs: 4
+  num_mini_batches: 2
+  clip_param: 0.2
+  gae_lambda: 0.95
+  use_clipped_value_loss: true
   optimizer: Adam
   lr: 0.0003
-  grad_clip: false
-  n_steps: 5
+  grad_clip: 0.5
   gamma: 0.99
-  entropy_coef: 0.001
+  entropy_coef: 0.01
   value_loss_coef: 0.5
   use_proper_termination: false
-  standardise_returns: false
-  num_epochs: 4
-  ppo_clip: 0.2
-  optimism_coef: 0.1
+  standardise_returns: true
   target_update_interval_or_tau: 200
 env:
   _target_: utils.envs.make_env
-  name: utils.custom_envs:6Foods-SReward-6x6-v0
+  name: utils.custom_envs:6Foods-6x6-v0
   time_limit: 50
   clear_info: false
   observe_id: false

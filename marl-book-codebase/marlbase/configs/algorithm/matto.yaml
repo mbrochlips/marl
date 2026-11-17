@@ -64,8 +64,8 @@ algorithm:
   # -------------------------------------------------------------
   # Evaluation & Logging
   # -------------------------------------------------------------
-  total_steps: 5000000
-  eval_interval: 100000
-  save_interval: 1000000        
-  video_interval: 1000000
+  total_steps: 10000000
+  eval_interval: 200000
+  save_interval: 2000000        
+  video_interval: 2000000
   video_frames: 200
