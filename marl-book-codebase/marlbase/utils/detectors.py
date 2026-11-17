@@ -4,17 +4,90 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+# class CoordinationDetector(nn.Module):
+#     """Ultra-fast, vectorized multi-agent coordination detector."""
+#     def __init__(self, channel_names: Sequence[str], n_agents: int, confidence_lambda: float = 0.35):
+#         super().__init__()
+#         self.channel_names = list(channel_names)
+#         self.n_channels, self.n_agents = len(self.channel_names), n_agents
+#         self.confidence_lambda = confidence_lambda
+#         self.channel_to_idx = {name: i for i, name in enumerate(self.channel_names)}
+
+#         self.register_buffer("all_time_max_solo", torch.zeros(self.n_channels))
+#         self.register_buffer("all_time_max_joint", torch.zeros(self.n_channels))
+#         self.register_buffer("cumulative_joint_events", torch.zeros(self.n_channels))
+#         self.register_buffer("coordination_scores", torch.zeros(self.n_channels))
+
+#     def save(self, path: str):
+#         Path(path).parent.mkdir(parents=True, exist_ok=True)
+#         torch.save({"channel_names": self.channel_names, "state": self.state_dict()}, path)
+
+#     @torch.no_grad()
+#     def load(self, path: str):
+#         data = torch.load(path, map_location=self.coordination_scores.device)
+#         for i, name in enumerate(data["channel_names"]):
+#             if name in self.channel_to_idx:
+#                 idx = self.channel_to_idx[name]
+#                 for k in ["coordination_scores", "all_time_max_joint", "all_time_max_solo", "cumulative_joint_events"]:
+#                     getattr(self, k)[idx] = data["state"][k][i]
+
+#     @torch.no_grad()
+#     def update(self, rewards: torch.Tensor, filled_mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+#         # [T * B, n_agents, n_channels]
+#         rews = rewards.reshape(-1, self.n_agents, self.n_channels)
+#         if filled_mask is not None:
+#             rews = rews * filled_mask.reshape(-1, 1, 1)
+
+#         # Collapse agents to 2D [M, C] immediately
+#         active = (rews > 1e-4).sum(dim=1)  # (M, C)
+#         step_max = rews.amax(dim=1)        # (M, C)
+
+#         max_solo = torch.where(active == 1, step_max, 0.0).amax(dim=0)
+#         max_joint = torch.where(active >= 2, step_max, 0.0).amax(dim=0)
+#         joint_events = (active >= 2).sum(dim=0)
+
+#         torch.maximum(self.all_time_max_solo, max_solo, out=self.all_time_max_solo)
+#         torch.maximum(self.all_time_max_joint, max_joint, out=self.all_time_max_joint)
+#         self.cumulative_joint_events.add_(joint_events)
+
+#         surplus = F.relu(self.all_time_max_joint - self.all_time_max_solo)
+#         confidence = 1.0 - torch.exp(-self.confidence_lambda * self.cumulative_joint_events)
+#         self.coordination_scores.copy_((surplus / (self.all_time_max_joint + 1e-6)) * confidence)
+#         return self.coordination_scores
+
+#     def get_scores_dict(self) -> Dict[str, float]:
+#         return dict(zip(self.channel_names, self.coordination_scores.tolist()))
+
+#     def get_scores(self) -> torch.Tensor:
+#         return self.coordination_scores
+
+from pathlib import Path
+from typing import Dict, Optional, Sequence
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
 class CoordinationDetector(nn.Module):
     """Ultra-fast, vectorized multi-agent coordination detector."""
-    def __init__(self, channel_names: Sequence[str], n_agents: int, confidence_lambda: float = 0.35):
+    def __init__(
+        self,
+        channel_names: Sequence[str],
+        n_agents: int,
+        confidence_lambda: float = 0.35,
+        window_size: int = 10,
+    ):
         super().__init__()
         self.channel_names = list(channel_names)
         self.n_channels, self.n_agents = len(self.channel_names), n_agents
         self.confidence_lambda = confidence_lambda
+        self.window_size = window_size
         self.channel_to_idx = {name: i for i, name in enumerate(self.channel_names)}
 
-        self.register_buffer("all_time_max_solo", torch.zeros(self.n_channels))
-        self.register_buffer("all_time_max_joint", torch.zeros(self.n_channels))
+        self.register_buffer("solo_returns", torch.zeros(self.n_channels, self.window_size))
+        self.register_buffer("joint_returns", torch.zeros(self.n_channels, self.window_size))
+        self.register_buffer("solo_counts", torch.zeros(self.n_channels, dtype=torch.long))
+        self.register_buffer("joint_counts", torch.zeros(self.n_channels, dtype=torch.long))
         self.register_buffer("cumulative_joint_events", torch.zeros(self.n_channels))
         self.register_buffer("coordination_scores", torch.zeros(self.n_channels))
 
@@ -28,7 +101,14 @@ class CoordinationDetector(nn.Module):
         for i, name in enumerate(data["channel_names"]):
             if name in self.channel_to_idx:
                 idx = self.channel_to_idx[name]
-                for k in ["coordination_scores", "all_time_max_joint", "all_time_max_solo", "cumulative_joint_events"]:
+                for k in [
+                    "coordination_scores",
+                    "solo_returns",
+                    "joint_returns",
+                    "solo_counts",
+                    "joint_counts",
+                    "cumulative_joint_events",
+                ]:
                     getattr(self, k)[idx] = data["state"][k][i]
 
     @torch.no_grad()
@@ -38,21 +118,49 @@ class CoordinationDetector(nn.Module):
         if filled_mask is not None:
             rews = rews * filled_mask.reshape(-1, 1, 1)
 
-        # Collapse agents to 2D [M, C] immediately
-        active = (rews > 1e-4).sum(dim=1)  # (M, C)
-        step_max = rews.amax(dim=1)        # (M, C)
+        # Collapse agents to 2D [M, C], supporting both positive and negative rewards
+        is_active = rews.abs() > 1e-4
+        active = is_active.sum(dim=1)  # (M, C)
+        step_return = (rews * is_active).sum(dim=1) / active.clamp(min=1)  # (M, C)
 
-        max_solo = torch.where(active == 1, step_max, 0.0).amax(dim=0)
-        max_joint = torch.where(active >= 2, step_max, 0.0).amax(dim=0)
-        joint_events = (active >= 2).sum(dim=0)
+        solo_mask = active == 1
+        joint_mask = active >= 2
+        solo_events = solo_mask.sum(dim=0)
+        joint_events = joint_mask.sum(dim=0)
 
-        torch.maximum(self.all_time_max_solo, max_solo, out=self.all_time_max_solo)
-        torch.maximum(self.all_time_max_joint, max_joint, out=self.all_time_max_joint)
+        batch_solo_return = (step_return * solo_mask).sum(dim=0) / solo_events.clamp(min=1)
+        batch_joint_return = (step_return * joint_mask).sum(dim=0) / joint_events.clamp(min=1)
+
+        channel_idx = torch.arange(self.n_channels, device=rews.device)
+
+        has_solo = solo_events > 0
+        if has_solo.any():
+            idx = channel_idx[has_solo]
+            pos = self.solo_counts[idx] % self.window_size
+            self.solo_returns[idx, pos] = batch_solo_return[idx].to(self.solo_returns.dtype)
+            self.solo_counts[idx] += 1
+
+        has_joint = joint_events > 0
+        if has_joint.any():
+            idx = channel_idx[has_joint]
+            pos = self.joint_counts[idx] % self.window_size
+            self.joint_returns[idx, pos] = batch_joint_return[idx].to(self.joint_returns.dtype)
+            self.joint_counts[idx] += 1
+
         self.cumulative_joint_events.add_(joint_events)
 
-        surplus = F.relu(self.all_time_max_joint - self.all_time_max_solo)
+        average_solo_return = self.solo_returns.sum(dim=1) / self.solo_counts.clamp(min=1, max=self.window_size)
+        average_joint_return = self.joint_returns.sum(dim=1) / self.joint_counts.clamp(min=1, max=self.window_size)
+
+        surplus = F.relu(average_joint_return - average_solo_return)
+        normalized_surplus = torch.where(
+            average_joint_return > 0.0,
+            surplus / (average_joint_return + 1e-6),
+            torch.zeros_like(surplus),
+        ).clamp(0.0, 1.0)
+
         confidence = 1.0 - torch.exp(-self.confidence_lambda * self.cumulative_joint_events)
-        self.coordination_scores.copy_((surplus / (self.all_time_max_joint + 1e-6)) * confidence)
+        self.coordination_scores.copy_(normalized_surplus * confidence)
         return self.coordination_scores
 
     def get_scores_dict(self) -> Dict[str, float]:

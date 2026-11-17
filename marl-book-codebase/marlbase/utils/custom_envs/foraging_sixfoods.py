@@ -1,10 +1,11 @@
 import copy
 import numpy as np
-from marlbase.utils.custom_envs.base_six import ForagingDecompReward
+from marlbase.utils.custom_envs.base_six import ForagingDecompRewardOneHotObs, ForagingDecompRewardShortObs
 from marlbase.utils.custom_envs.food_presets_six import FOOD_PRESETS
 
+parent = ForagingDecompRewardShortObs
 
-class ForagingSixFoods(ForagingDecompReward):
+class ForagingSixFoods(parent):
     PRESETS = FOOD_PRESETS
 
     def __init__(
@@ -138,12 +139,19 @@ class ForagingSixFoods(ForagingDecompReward):
         shuffled_candidates = [food_candidates[i] for i in perm]
 
         count = 0
+        risk_spawn = False
         self.food_items = []
         for food in shuffled_candidates:
             if not available_coords:
                 break
             if count >= self.num_spawn_foods:
                 break
+
+            if "risky" in food["type"]:
+                if risk_spawn:
+                    continue
+                else:
+                    risk_spawn = True
 
             idx = int(rng.choice(len(available_coords)))
             pos = available_coords[idx]

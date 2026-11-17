@@ -23,6 +23,9 @@ def squash_info(info):
             new_info[key] = values[0]
             continue
 
+        if not values or isinstance(values[0], (dict, str)):
+            continue
+
         mean = np.mean([np.array(v).sum() for v in values])
         std = np.std([np.array(v).sum() for v in values])
 

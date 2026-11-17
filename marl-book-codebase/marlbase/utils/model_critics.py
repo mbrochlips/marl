@@ -115,7 +115,7 @@ class ChannelQueryTransformerCritic(nn.Module):
 
         # 1. Tokenizer
         self.state_tokenizer = nn.Sequential(
-            nn.Linear(self.state_dim + 1, d_model), # adding deadspace for dumping unwanted att 
+            nn.Linear(self.state_dim, d_model), # adding deadspace for dumping unwanted att 
             nn.LayerNorm(d_model),
             nn.GELU(),
             nn.Linear(d_model, d_model * n_state_tokens),
@@ -152,10 +152,6 @@ class ChannelQueryTransformerCritic(nn.Module):
         orig_shape = state.shape[:-1]
         state_flat = state.view(-1, state.shape[-1])
         B = state_flat.shape[0]
-
-        # Padding for dumping unwanted att
-        pad = torch.zeros(B, 1, device=state.device, dtype=state.dtype)
-        state_flat = torch.cat([state_flat, pad], dim=-1)
 
         # 1. State tokens: (B, 4, d_model)
         state_tokens = self.state_tokenizer(state_flat).view(
@@ -236,7 +232,6 @@ class ChannelQueryTransformerCriticTeamResidualReadout(nn.Module):
     def __init__(
         self,
         state_dim,
-        att_padding, # adding deadspace for dumping unwanted att 
         n_agents,
         max_channels=32,
         d_model=128,
@@ -245,7 +240,6 @@ class ChannelQueryTransformerCriticTeamResidualReadout(nn.Module):
         n_state_tokens=4,
     ):
         super().__init__()
-        self.att_padding=att_padding
         self.n_agents = n_agents
         self.d_model = d_model
         self.max_channels = max_channels
@@ -253,7 +247,7 @@ class ChannelQueryTransformerCriticTeamResidualReadout(nn.Module):
 
         # Proven direct projection: 15k parameters, fast convergence
         self.state_tokenizer = nn.Sequential(
-            nn.Linear(state_dim + self.att_padding, d_model), # pad with 1
+            nn.Linear(state_dim, d_model), # pad with 1
             nn.LayerNorm(d_model),
             nn.GELU(),
             nn.Linear(d_model, d_model * n_state_tokens),
@@ -291,10 +285,6 @@ class ChannelQueryTransformerCriticTeamResidualReadout(nn.Module):
         state_flat = state.view(-1, state.shape[-1])
         B = state_flat.shape[0]
 
-        # Pad state 
-        pad = torch.zeros(B, self.att_padding, device=state.device, dtype=state.dtype)
-        state_flat = torch.cat([state_flat, pad], dim=-1)
-
         # 1. Proven direct projection to 4 state tokens
         state_tokens = self.state_tokenizer(state_flat).view(
             B, self.n_state_tokens, self.d_model
@@ -316,3 +306,141 @@ class ChannelQueryTransformerCriticTeamResidualReadout(nn.Module):
 
         values = self.head(x_norm, self.active_indices)
         return values.view(*orig_shape, self.n_agents, len(self.active_indices))
+
+
+# class ChannelQueryTransformerCriticTeamResidualReadout(nn.Module): # ATTENTION ONE
+#     def __init__(
+#         self,
+#         n_agents,
+#         state_dim,
+#         att_padding=None,
+#         entity_dim=10,
+#         max_channels=32,
+#         d_model=128,
+#         n_heads=4,
+#         d_ffn=256,
+#         n_state_tokens=None,
+#     ):
+#         super().__init__()
+#         self.n_agents = n_agents
+#         self.d_model = d_model
+#         self.entity_dim = entity_dim
+#         self.max_channels = max_channels
+
+#         # -------------------------------------------------------------
+#         # 1. Entity Base Projection (10 -> d_model)
+#         # -------------------------------------------------------------
+#         self.entity_proj = nn.Sequential(
+#             nn.Linear(entity_dim, d_model),
+#             nn.LayerNorm(d_model),
+#             nn.GELU(),
+#             nn.Linear(d_model, d_model),
+#         )
+
+#         # -------------------------------------------------------------
+#         # 2. Relational Entity Self-Attention Block
+#         # Allows all entities to interact, calculate relative distances,
+#         # and ground agent-food relationships.
+#         # -------------------------------------------------------------
+#         self.self_attn_norm = nn.LayerNorm(d_model)
+#         self.entity_self_attn = nn.MultiheadAttention(
+#             embed_dim=d_model,
+#             num_heads=n_heads,
+#             batch_first=True,
+#         )
+#         self.entity_ffn_norm = nn.LayerNorm(d_model)
+#         self.entity_ffn = nn.Sequential(
+#             nn.Linear(d_model, d_ffn),
+#             nn.GELU(),
+#             nn.Linear(d_ffn, d_model),
+#         )
+
+#         # -------------------------------------------------------------
+#         # 3. Channel Queries & Cross-Attention
+#         # -------------------------------------------------------------
+#         self.channel_embeddings = nn.Embedding(max_channels, d_model)
+#         nn.init.orthogonal_(self.channel_embeddings.weight)
+
+#         self.norm_query = nn.LayerNorm(d_model)
+#         self.norm_kv = nn.LayerNorm(d_model)
+#         self.cross_attn = nn.MultiheadAttention(
+#             embed_dim=d_model,
+#             num_heads=n_heads,
+#             batch_first=True,
+#         )
+
+#         # -------------------------------------------------------------
+#         # 4. Readout
+#         # -------------------------------------------------------------
+#         self.film_ffn = FiLMBlock(d_model, d_ffn)
+#         self.final_norm = nn.LayerNorm(d_model)
+
+#         self.head = TeamResidualReadoutHead(
+#             d_model=d_model,
+#             n_agents=n_agents,
+#             max_channels=max_channels,
+#         )
+
+#         self.register_buffer("active_indices", torch.arange(4, dtype=torch.long))
+
+#     def set_active_channels(self, active_indices):
+#         self.active_indices = active_indices.long()
+
+#     def forward(self, state):
+#         orig_shape = state.shape[:-1]
+#         state_flat = state.view(-1, state.shape[-1])
+#         B = state_flat.shape[0]
+
+#         # 1. Parse flat state into entities: (B, num_entities, 10)
+#         num_entities = state_flat.shape[-1] // self.entity_dim
+#         entities = state_flat.view(B, num_entities, self.entity_dim)
+
+#         # 2. Compute key_padding_mask (True = IGNORE, False = ATTEND)
+#         is_real_entity = entities[..., 2:].sum(dim=-1) > 0.0  # (B, num_entities)
+#         key_padding_mask = ~is_real_entity                     # (B, num_entities)
+
+#         # If an entire sequence is padding (e.g. filled == 0 padded rollout steps),
+#         # unmask the first token so softmax(-inf) does not produce 0/0 = NaN
+#         all_padding = key_padding_mask.all(dim=-1, keepdim=True)
+#         key_padding_mask = key_padding_mask & ~all_padding
+
+#         # 3. Base projection: (B, num_entities, d_model)
+#         h = self.entity_proj(entities)
+
+#         # 4. Entity Self-Attention (Entities exchange information with each other)
+#         # Note: key_padding_mask prevents attention to/from empty padding tokens
+#         h_norm = self.self_attn_norm(h)
+#         rel_tokens, _ = self.entity_self_attn(
+#             query=h_norm,
+#             key=h_norm,
+#             value=h_norm,
+#             key_padding_mask=key_padding_mask,
+#         )
+#         h = h + rel_tokens
+#         h = h + self.entity_ffn(self.entity_ffn_norm(h))
+
+#         # Zero out padding tokens so no residual noise leaks into cross-attention
+#         h = h.masked_fill(key_padding_mask.unsqueeze(-1), 0.0)
+
+#         # 5. Cross-Attention: Channel queries attend to relational entity tokens
+#         ch_embs = self.channel_embeddings(self.active_indices)
+#         ch_queries = ch_embs.unsqueeze(0).expand(B, -1, -1)
+
+#         norm_q = self.norm_query(ch_queries)
+#         norm_kv = self.norm_kv(h)
+
+#         attn_out, _ = self.cross_attn(
+#             query=norm_q,
+#             key=norm_kv,
+#             value=norm_kv,
+#             key_padding_mask=key_padding_mask,
+#         )
+#         x = ch_queries + attn_out
+
+#         # 6. FiLM Modulation & Fused Readout
+#         x = self.film_ffn(x, ch_embs)
+#         x_norm = self.final_norm(x)
+
+#         values = self.head(x_norm, self.active_indices)
+#         return values.view(*orig_shape, self.n_agents, len(self.active_indices))
+    

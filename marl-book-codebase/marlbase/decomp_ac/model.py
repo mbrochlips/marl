@@ -114,7 +114,6 @@ class TransformerCriticOTMAPPONetwork(nn.Module):
 
         self.critic = critic_cls(
             state_dim=sum(obs_dims),
-            att_padding = getattr(cfg, "att_padding", 3),
             n_agents=self.n_agents,
             max_channels=self.max_channels,
             d_model=getattr(cfg, "critic_d_model", 128),
