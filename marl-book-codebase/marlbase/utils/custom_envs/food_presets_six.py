@@ -52,7 +52,7 @@ FOOD_PRESETS = {
         "food_items": [
             coop_det,
             solo_det,
-            solo_stoch,
+            solo_stoch_risky,
         ]
     },
     "4foods": {

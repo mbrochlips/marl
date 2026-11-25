@@ -8,7 +8,7 @@ from torch.distributions import Categorical
 from torch import optim
 
 from marlbase.utils.models import MultiAgentIndependentNetwork, MultiAgentSharedNetwork
-from marlbase.utils.model_critics import ChannelQueryTransformerCritic, ChannelQueryTransformerCriticTeamResidualReadout
+from marlbase.utils.model_critics import ChannelQueryTransformerCritic, ChannelFiLMCritic, ChannelQueryTransformerCriticTeamResidualReadout
 from marlbase.utils.utils import MultiCategorical
 from marlbase.utils.standardise_stream import RunningMeanStd
 from marlbase.utils.detectors import CoordinationDetector, DummyDetector, RiskDetector
@@ -105,22 +105,33 @@ class TransformerCriticOTMAPPONetwork(nn.Module):
             if critic.optimistic_targets
             else DummyDetector
         )
+        
+        if getattr(cfg.model.critic, "cross_attention", True):
+            critic_cls = (
+                ChannelQueryTransformerCriticTeamResidualReadout
+                if critic.team_residual_readout
+                else ChannelQueryTransformerCritic
+            )
 
-        critic_cls = (
-            ChannelQueryTransformerCriticTeamResidualReadout
-            if critic.team_residual_readout
-            else ChannelQueryTransformerCritic
-        )
+            self.critic = critic_cls(
+                state_dim=sum(obs_dims),
+                n_agents=self.n_agents,
+                max_channels=self.max_channels,
+                d_model=getattr(cfg, "critic_d_model", 128),
+                n_heads=getattr(cfg, "critic_n_heads", 4),
+                d_ffn=getattr(cfg, "critic_d_ffn", 256),
+                n_state_tokens=getattr(cfg, "n_state_tokens", 4),
+            )
+        else:
+            self.critic = ChannelFiLMCritic(
+                state_dim=sum(obs_dims),
+                n_agents=self.n_agents,
+                max_channels=self.max_channels,
+                d_model=getattr(cfg, "critic_d_model", 128),
+                d_ffn=getattr(cfg, "critic_d_ffn", 256),
+                n_film_blocks=getattr(cfg, "n_film_blocks", 2),
+            )
 
-        self.critic = critic_cls(
-            state_dim=sum(obs_dims),
-            n_agents=self.n_agents,
-            max_channels=self.max_channels,
-            d_model=getattr(cfg, "critic_d_model", 128),
-            n_heads=getattr(cfg, "critic_n_heads", 4),
-            d_ffn=getattr(cfg, "critic_d_ffn", 256),
-            n_state_tokens=getattr(cfg, "n_state_tokens", 4),
-        )
 
         self.target_critic = copy.deepcopy(self.critic)
 

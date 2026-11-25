@@ -61,12 +61,6 @@ import torch.nn.functional as F
 #     def get_scores(self) -> torch.Tensor:
 #         return self.coordination_scores
 
-from pathlib import Path
-from typing import Dict, Optional, Sequence
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-
 
 class CoordinationDetector(nn.Module):
     """Ultra-fast, vectorized multi-agent coordination detector."""

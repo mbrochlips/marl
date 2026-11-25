@@ -46,55 +46,6 @@ class FiLMBlock(nn.Module):
 
         return x + out
 
-class TwoLayerFiLMBlock(nn.Module):
-    def __init__(self, d_model, d_ffn):
-        super().__init__()
-        self.norm = nn.LayerNorm(d_model)
-
-        self.linear1 = nn.Linear(d_model, d_ffn)
-        self.linear2 = nn.Linear(d_ffn, d_model)
-
-        # 2-Layer non-linear FiLM generator
-        self.film_proj = nn.Sequential(
-            nn.Linear(d_model, d_model),
-            nn.GELU(),
-            nn.Linear(d_model, d_ffn * 2),
-        )
-
-        self._reset_parameters()
-
-    def _reset_parameters(self):
-        # Orthogonal init for main FFN
-        nn.init.orthogonal_(self.linear1.weight, gain=1.0)
-        nn.init.zeros_(self.linear1.bias)
-        nn.init.orthogonal_(self.linear2.weight, gain=1.0)
-        nn.init.zeros_(self.linear2.bias)
-
-        # First layer of generator: standard orthogonal init
-        nn.init.orthogonal_(self.film_proj[0].weight, gain=1.0)
-        nn.init.zeros_(self.film_proj[0].bias)
-
-        # ZERO-INIT the final projection layer:
-        # Guarantees gamma=0 and beta=0 at step 0 (Zero gradient interference!)
-        nn.init.zeros_(self.film_proj[2].weight)
-        nn.init.zeros_(self.film_proj[2].bias)
-
-    def forward(self, x, channel_emb):
-        # x: (B, M, d_model), channel_emb: (M, d_model)
-        norm_x = self.norm(x)
-        h = self.linear1(norm_x)
-
-        # Non-linear channel modulation
-        film_params = self.film_proj(channel_emb)   # (M, 2 * d_ffn)
-        gamma, beta = film_params.chunk(2, dim=-1)
-
-        # At step 0: (1.0 + 0.0) * h + 0.0 = h (Strict mathematical identity)
-        h = (1.0 + gamma.unsqueeze(0)) * h + beta.unsqueeze(0)
-        h = F.gelu(h)
-
-        out = self.linear2(h)
-        return x + out
-
 class ChannelQueryTransformerCritic(nn.Module):
     def __init__(
         self,
@@ -115,7 +66,7 @@ class ChannelQueryTransformerCritic(nn.Module):
 
         # 1. Tokenizer
         self.state_tokenizer = nn.Sequential(
-            nn.Linear(self.state_dim, d_model), # adding deadspace for dumping unwanted att 
+            nn.Linear(self.state_dim, d_model),
             nn.LayerNorm(d_model),
             nn.GELU(),
             nn.Linear(d_model, d_model * n_state_tokens),
@@ -132,6 +83,7 @@ class ChannelQueryTransformerCritic(nn.Module):
             embed_dim=d_model,
             num_heads=n_heads,
             batch_first=True,
+            add_zero_attn=True, # added for dumping unused attention
         )
 
         # 4. Pre-LN FiLM FFN
@@ -247,7 +199,7 @@ class ChannelQueryTransformerCriticTeamResidualReadout(nn.Module):
 
         # Proven direct projection: 15k parameters, fast convergence
         self.state_tokenizer = nn.Sequential(
-            nn.Linear(state_dim, d_model), # pad with 1
+            nn.Linear(state_dim, d_model),
             nn.LayerNorm(d_model),
             nn.GELU(),
             nn.Linear(d_model, d_model * n_state_tokens),
@@ -308,139 +260,125 @@ class ChannelQueryTransformerCriticTeamResidualReadout(nn.Module):
         return values.view(*orig_shape, self.n_agents, len(self.active_indices))
 
 
-# class ChannelQueryTransformerCriticTeamResidualReadout(nn.Module): # ATTENTION ONE
-#     def __init__(
-#         self,
-#         n_agents,
-#         state_dim,
-#         att_padding=None,
-#         entity_dim=10,
-#         max_channels=32,
-#         d_model=128,
-#         n_heads=4,
-#         d_ffn=256,
-#         n_state_tokens=None,
-#     ):
-#         super().__init__()
-#         self.n_agents = n_agents
-#         self.d_model = d_model
-#         self.entity_dim = entity_dim
-#         self.max_channels = max_channels
 
-#         # -------------------------------------------------------------
-#         # 1. Entity Base Projection (10 -> d_model)
-#         # -------------------------------------------------------------
-#         self.entity_proj = nn.Sequential(
-#             nn.Linear(entity_dim, d_model),
-#             nn.LayerNorm(d_model),
-#             nn.GELU(),
-#             nn.Linear(d_model, d_model),
-#         )
+class FiLMBlockMultiLayers(nn.Module):
+    """
+    Pre-LN Channel-conditioned Feed-Forward Block with Identity FiLM Initialization.
+    Supports both pre-broadcast (B, d_model) and per-channel (B, M, d_model) inputs.
+    """
+    def __init__(self, d_model, d_ffn):
+        super().__init__()
+        self.norm = nn.LayerNorm(d_model)
 
-#         # -------------------------------------------------------------
-#         # 2. Relational Entity Self-Attention Block
-#         # Allows all entities to interact, calculate relative distances,
-#         # and ground agent-food relationships.
-#         # -------------------------------------------------------------
-#         self.self_attn_norm = nn.LayerNorm(d_model)
-#         self.entity_self_attn = nn.MultiheadAttention(
-#             embed_dim=d_model,
-#             num_heads=n_heads,
-#             batch_first=True,
-#         )
-#         self.entity_ffn_norm = nn.LayerNorm(d_model)
-#         self.entity_ffn = nn.Sequential(
-#             nn.Linear(d_model, d_ffn),
-#             nn.GELU(),
-#             nn.Linear(d_ffn, d_model),
-#         )
+        self.linear1 = nn.Linear(d_model, d_ffn)
+        self.linear2 = nn.Linear(d_ffn, d_model)
 
-#         # -------------------------------------------------------------
-#         # 3. Channel Queries & Cross-Attention
-#         # -------------------------------------------------------------
-#         self.channel_embeddings = nn.Embedding(max_channels, d_model)
-#         nn.init.orthogonal_(self.channel_embeddings.weight)
+        # Modulation generator: predicts (gamma, beta)
+        self.film_proj = nn.Linear(d_model, d_ffn * 2)
 
-#         self.norm_query = nn.LayerNorm(d_model)
-#         self.norm_kv = nn.LayerNorm(d_model)
-#         self.cross_attn = nn.MultiheadAttention(
-#             embed_dim=d_model,
-#             num_heads=n_heads,
-#             batch_first=True,
-#         )
+        self._reset_parameters()
 
-#         # -------------------------------------------------------------
-#         # 4. Readout
-#         # -------------------------------------------------------------
-#         self.film_ffn = FiLMBlock(d_model, d_ffn)
-#         self.final_norm = nn.LayerNorm(d_model)
+    def _reset_parameters(self):
+        nn.init.orthogonal_(self.linear1.weight, gain=1.0)
+        nn.init.zeros_(self.linear1.bias)
+        nn.init.orthogonal_(self.linear2.weight, gain=1.0)
+        nn.init.zeros_(self.linear2.bias)
 
-#         self.head = TeamResidualReadoutHead(
-#             d_model=d_model,
-#             n_agents=n_agents,
-#             max_channels=max_channels,
-#         )
+        # Zeroing weights and biases ensures gamma=0 and beta=0 at step 0
+        nn.init.zeros_(self.film_proj.weight)
+        nn.init.zeros_(self.film_proj.bias)
 
-#         self.register_buffer("active_indices", torch.arange(4, dtype=torch.long))
+    def forward(self, x, channel_emb):
+        # x: (B, d_model) or (B, M, d_model), channel_emb: (M, d_model)
+        norm_x = self.norm(x)
+        h = self.linear1(norm_x)
 
-#     def set_active_channels(self, active_indices):
-#         self.active_indices = active_indices.long()
+        if h.ndim == 2:
+            # Project shared state once, then broadcast across M channels before FiLM
+            h = h.unsqueeze(1)
+            x_res = x.unsqueeze(1)
+        else:
+            x_res = x
 
-#     def forward(self, state):
-#         orig_shape = state.shape[:-1]
-#         state_flat = state.view(-1, state.shape[-1])
-#         B = state_flat.shape[0]
+        film_params = self.film_proj(channel_emb)   # (M, 2 * d_ffn)
+        gamma, beta = film_params.chunk(2, dim=-1)  # (M, d_ffn) each
 
-#         # 1. Parse flat state into entities: (B, num_entities, 10)
-#         num_entities = state_flat.shape[-1] // self.entity_dim
-#         entities = state_flat.view(B, num_entities, self.entity_dim)
+        # At init: (1.0 + 0.0) * h + 0.0 = h (perfect identity)
+        h = (1.0 + gamma.unsqueeze(0)) * h + beta.unsqueeze(0)
+        h = F.gelu(h)
 
-#         # 2. Compute key_padding_mask (True = IGNORE, False = ATTEND)
-#         is_real_entity = entities[..., 2:].sum(dim=-1) > 0.0  # (B, num_entities)
-#         key_padding_mask = ~is_real_entity                     # (B, num_entities)
+        out = self.linear2(h)
+        return x_res + out
 
-#         # If an entire sequence is padding (e.g. filled == 0 padded rollout steps),
-#         # unmask the first token so softmax(-inf) does not produce 0/0 = NaN
-#         all_padding = key_padding_mask.all(dim=-1, keepdim=True)
-#         key_padding_mask = key_padding_mask & ~all_padding
 
-#         # 3. Base projection: (B, num_entities, d_model)
-#         h = self.entity_proj(entities)
+class ChannelFiLMCritic(nn.Module):
+    """
+    Cross-attention-free multi-channel critic using stacked FiLMBlocks.
+    """
+    def __init__(
+        self,
+        state_dim,
+        n_agents,
+        max_channels=32,
+        d_model=128,
+        n_heads=4,         # Unused; kept for config/signature compatibility
+        d_ffn=256,
+        n_state_tokens=4,  # Unused; kept for config/signature compatibility
+        n_film_blocks=2,
+    ):
+        super().__init__()
+        self.n_agents = n_agents
+        self.state_dim = state_dim
+        self.d_model = d_model
+        self.max_channels = max_channels
 
-#         # 4. Entity Self-Attention (Entities exchange information with each other)
-#         # Note: key_padding_mask prevents attention to/from empty padding tokens
-#         h_norm = self.self_attn_norm(h)
-#         rel_tokens, _ = self.entity_self_attn(
-#             query=h_norm,
-#             key=h_norm,
-#             value=h_norm,
-#             key_padding_mask=key_padding_mask,
-#         )
-#         h = h + rel_tokens
-#         h = h + self.entity_ffn(self.entity_ffn_norm(h))
+        # 1. State encoder
+        self.state_encoder = nn.Sequential(
+            nn.Linear(self.state_dim, d_model),
+            nn.LayerNorm(d_model),
+            nn.GELU(),
+            nn.Linear(d_model, d_model),
+        )
 
-#         # Zero out padding tokens so no residual noise leaks into cross-attention
-#         h = h.masked_fill(key_padding_mask.unsqueeze(-1), 0.0)
+        # 2. Universal Channel Embeddings
+        self.channel_embeddings = nn.Embedding(max_channels, d_model)
+        nn.init.orthogonal_(self.channel_embeddings.weight)
 
-#         # 5. Cross-Attention: Channel queries attend to relational entity tokens
-#         ch_embs = self.channel_embeddings(self.active_indices)
-#         ch_queries = ch_embs.unsqueeze(0).expand(B, -1, -1)
+        # 3. Stacked Pre-LN FiLM FFNs
+        self.film_blocks = nn.ModuleList(
+            [FiLMBlockMultiLayers(d_model, d_ffn) for _ in range(n_film_blocks)]
+        )
+        self.final_norm = nn.LayerNorm(d_model)
 
-#         norm_q = self.norm_query(ch_queries)
-#         norm_kv = self.norm_kv(h)
+        # 4. Direct Per-Agent Readout Head
+        self.head = nn.Linear(d_model, n_agents)
+        nn.init.orthogonal_(self.head.weight, gain=1.0)
+        nn.init.zeros_(self.head.bias)
 
-#         attn_out, _ = self.cross_attn(
-#             query=norm_q,
-#             key=norm_kv,
-#             value=norm_kv,
-#             key_padding_mask=key_padding_mask,
-#         )
-#         x = ch_queries + attn_out
+        self.register_buffer("active_indices", torch.arange(4, dtype=torch.long))
 
-#         # 6. FiLM Modulation & Fused Readout
-#         x = self.film_ffn(x, ch_embs)
-#         x_norm = self.final_norm(x)
+    def set_active_channels(self, active_indices):
+        self.active_indices = active_indices.to(
+            device=self.active_indices.device, dtype=torch.long
+        )
 
-#         values = self.head(x_norm, self.active_indices)
-#         return values.view(*orig_shape, self.n_agents, len(self.active_indices))
+    def forward(self, state):
+        orig_shape = state.shape[:-1]
+        state_flat = state.view(-1, state.shape[-1])
+
+        # 1. Encode state: (B, d_model)
+        x = self.state_encoder(state_flat)
+
+        # 2. Slice active channel embeddings: (M_active, d_model)
+        ch_embs = self.channel_embeddings(self.active_indices)
+
+        # 3. FiLM Modulation
+        for block in self.film_blocks:
+            x = block(x, ch_embs)
+
+        # 4. Final LayerNorm & Direct Readout per Agent
+        x_norm = self.final_norm(x)                  # (B, M_active, d_model)
+        values = self.head(x_norm).transpose(1, 2)   # (B, n_agents, M_active)
+
+        return values.view(*orig_shape, self.n_agents, ch_embs.shape[0])
     
