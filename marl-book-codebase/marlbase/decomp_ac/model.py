@@ -67,6 +67,7 @@ class TransformerCriticOTMAPPONetwork(nn.Module):
         self.grad_clip = cfg.grad_clip
         self.use_clipped_value_loss = getattr(cfg, "use_clipped_value_loss", True)
         self.optimism_alpha = getattr(cfg, "optimism_alpha", 0.1)
+        # self.optimism_beta = getattr(cfg, "optimism_beta", 5.0)
 
         self.n_agents = len(obs_space)
         obs_dims = [flatdim(o) for o in obs_space]
@@ -129,7 +130,7 @@ class TransformerCriticOTMAPPONetwork(nn.Module):
                 max_channels=self.max_channels,
                 d_model=getattr(cfg, "critic_d_model", 128),
                 d_ffn=getattr(cfg, "critic_d_ffn", 256),
-                n_film_blocks=getattr(cfg, "n_film_blocks", 2),
+                n_film_blocks=getattr(cfg, "n_film_blocks", 3),
             )
 
 
@@ -291,6 +292,30 @@ class TransformerCriticOTMAPPONetwork(nn.Module):
             raw_advantages,
         )
         total_advantage = transformed_advantages.sum(dim=-1)
+
+
+        # CHANGE: Amplify positive cooperative advantages instead of shrinking negatives
+        # beta = 1.0 + coord_scores * (self.optimism_beta - 1.0)  # e.g. optimism_beta = 3.0
+        # beta_broadcast = beta.view(1, 1, 1, -1)
+
+        # transformed_advantages = torch.where(
+        #     raw_advantages > 0.0,
+        #     beta_broadcast * raw_advantages,
+        #     raw_advantages,
+        # )
+        # total_advantage = transformed_advantages.sum(dim=-1)
+
+        # # CHANGE: net advantage:
+        # net_advantage = raw_advantages.sum(dim=-1)  # (T, B, n_agents)
+        # neg_mag = (-raw_advantages).clamp(min=0.0)  # (T, B, n_agents, n_channels)
+        # alpha_eff = (neg_mag * alpha_broadcast).sum(dim=-1) / (neg_mag.sum(dim=-1) + 1e-8)
+
+        # total_advantage = torch.where(
+        #     net_advantage < 0.0,
+        #     alpha_eff * net_advantage,
+        #     net_advantage,
+        # )
+        # ####
 
         active_mask = filled_float.unsqueeze(-1).expand_as(total_advantage)
         adv_denom = active_mask.sum() + 1e-8

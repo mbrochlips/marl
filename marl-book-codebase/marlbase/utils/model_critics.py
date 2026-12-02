@@ -381,4 +381,3 @@ class ChannelFiLMCritic(nn.Module):
         values = self.head(x_norm).transpose(1, 2)   # (B, n_agents, M_active)
 
         return values.view(*orig_shape, self.n_agents, ch_embs.shape[0])
-    

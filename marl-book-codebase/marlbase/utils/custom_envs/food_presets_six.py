@@ -5,25 +5,24 @@ solo_det = {
     "type": "solo_det",
     "reward": 1.0,
     "has_penalty": False,
+    "split": True,
+}
+solo_stoch_risky = {
+    "level": 2,
+    "type": "solo_stoch_risky",
+    "stoch_outcomes": [-2.0, 1.0],
+    "stoch_probs": [0.5, 0.5],
+    "has_penalty": False,
     "split": False,
 }
 solo_stoch = {
-    "level": 2,
+    "level": 3,
     "type": "solo_stoch",
     "stoch_outcomes": [-1.0, 2.0],
     "stoch_probs": [0.5, 0.5],
     "has_penalty": False,
     "split": False,
 }
-solo_stoch_risky = {
-    "level": 3,
-    "type": "solo_stoch_risky",
-    "stoch_outcomes": [-4.0, 2.0],
-    "stoch_probs": [0.5, 0.5],
-    "has_penalty": False,
-    "split": False,
-}
-
 coop_det = {
     "level": 4,
     "type": "coop_det",
@@ -60,7 +59,7 @@ FOOD_PRESETS = {
             coop_det,
             coop_det_free,
             solo_det,
-            solo_stoch,
+            solo_stoch_risky,
         ]
     },
     "ALL": {
@@ -78,7 +77,6 @@ FOOD_PRESETS = {
 for preset in FOOD_PRESETS.values():
     preset["food_items"] = [copy.deepcopy(item) for item in preset["food_items"]]
     preset["channel_names"] = [item["type"] for item in preset["food_items"]]
-
 
 
 # O G:

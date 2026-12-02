@@ -34,7 +34,7 @@ algorithm:
   # -------------------------------------------------------------
   # Autonomous Targeted Coordination Optimism
   # -------------------------------------------------------------
-  optimism_alpha: 0.1          # Discount factor for negative cooperative updates (90% softening)
+  optimism_alpha: 0.01 #Was 0.1          # Discount factor for negative cooperative updates (90% softening)
 
   # -------------------------------------------------------------
   # PPO Core Hyperparameters
