@@ -8,7 +8,7 @@ from torch.distributions import Categorical
 from torch import optim
 
 from marlbase.utils.models import MultiAgentIndependentNetwork, MultiAgentSharedNetwork
-from marlbase.utils.model_critics import ChannelQueryTransformerCritic, ChannelFiLMCritic, ChannelQueryTransformerCriticTeamResidualReadout
+from marlbase.utils.model_critics import ChannelQueryTransformerCritic, ChannelFiLMCritic, FastChannelMLPCritic, FastChannelFiLMCritic, ChannelQueryTransformerCriticTeamResidualReadout
 from marlbase.utils.utils import MultiCategorical
 from marlbase.utils.standardise_stream import RunningMeanStd
 from marlbase.utils.detectors import CoordinationDetector, DummyDetector, RiskDetector
@@ -124,13 +124,13 @@ class TransformerCriticOTMAPPONetwork(nn.Module):
                 n_state_tokens=getattr(cfg, "n_state_tokens", 4),
             )
         else:
-            self.critic = ChannelFiLMCritic(
+            self.critic = FastChannelFiLMCritic(
                 state_dim=sum(obs_dims),
                 n_agents=self.n_agents,
                 max_channels=self.max_channels,
                 d_model=getattr(cfg, "critic_d_model", 128),
                 d_ffn=getattr(cfg, "critic_d_ffn", 256),
-                n_film_blocks=getattr(cfg, "n_film_blocks", 3),
+                n_film_blocks=getattr(cfg, "n_film_blocks", 2),
             )
 
 

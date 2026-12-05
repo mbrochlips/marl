@@ -1,4 +1,4 @@
-
+import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -324,7 +324,7 @@ class ChannelFiLMCritic(nn.Module):
         n_heads=4,         # Unused; kept for config/signature compatibility
         d_ffn=256,
         n_state_tokens=4,  # Unused; kept for config/signature compatibility
-        n_film_blocks=2,
+        n_film_blocks=2,   
     ):
         super().__init__()
         self.n_agents = n_agents
@@ -379,5 +379,150 @@ class ChannelFiLMCritic(nn.Module):
         # 4. Final LayerNorm & Direct Readout per Agent
         x_norm = self.final_norm(x)                  # (B, M_active, d_model)
         values = self.head(x_norm).transpose(1, 2)   # (B, n_agents, M_active)
+
+        return values.view(*orig_shape, self.n_agents, ch_embs.shape[0])
+
+
+class FastChannelMLPCritic(nn.Module):
+    """
+    Lightweight shared-trunk MLP critic with per-channel linear readout heads.
+    Matches standard MAPPO/OptiMAPPO sample speed while outputting channeled values.
+    """
+    def __init__(
+        self,
+        state_dim,
+        n_agents,
+        max_channels=32,
+        d_model=128,
+        n_heads=4,         # Unused; kept for config/signature compatibility
+        d_ffn=256,         # Unused
+        n_state_tokens=4,  # Unused; kept for config/signature compatibility
+        n_film_blocks=2,   # Unused
+    ):
+        super().__init__()
+        self.n_agents = n_agents
+        self.state_dim = state_dim
+        self.d_model = d_model
+        self.max_channels = max_channels
+
+        self.trunk = nn.Sequential(
+            nn.Linear(state_dim, d_model),
+            nn.Tanh(),
+            nn.Linear(d_model, d_model),
+            nn.Tanh(),
+        )
+
+        # Per-channel readout weights & biases indexed by active_indices
+        self.head_weight = nn.Embedding(max_channels, n_agents * d_model)
+        self.head_bias = nn.Embedding(max_channels, n_agents)
+
+        self._reset_parameters()
+        self.register_buffer("active_indices", torch.arange(4, dtype=torch.long))
+
+    def _reset_parameters(self):
+        gain = math.sqrt(2.0)
+        for m in self.trunk:
+            if isinstance(m, nn.Linear):
+                nn.init.orthogonal_(m.weight, gain=gain)
+                nn.init.zeros_(m.bias)
+        nn.init.orthogonal_(self.head_weight.weight, gain=1.0)
+        nn.init.zeros_(self.head_bias.weight)
+
+    def set_active_channels(self, active_indices):
+        self.active_indices = active_indices.to(
+            device=self.active_indices.device, dtype=torch.long
+        )
+
+    def forward(self, state):
+        orig_shape = state.shape[:-1]
+        state_flat = state.view(-1, state.shape[-1])
+
+        z = self.trunk(state_flat)  # (B, d_model)
+
+        M = self.active_indices.shape[0]
+        w = self.head_weight(self.active_indices).view(M, self.n_agents, self.d_model)
+        b = self.head_bias(self.active_indices)  # (M, n_agents)
+
+        # (B, d_model) x (M, n_agents, d_model) -> (B, n_agents, M)
+        values = torch.einsum("bd,mnd->bnm", z, w) + b.transpose(0, 1).unsqueeze(0)
+        return values.view(*orig_shape, self.n_agents, M)
+    
+
+class FastChannelFiLMCritic(nn.Module):
+    """
+    Slim 1-block Channel-FiLM Critic with per-channel readout bias
+    to eliminate the zero-init cold-start bottleneck.
+    """
+    def __init__(
+        self,
+        state_dim,
+        n_agents,
+        max_channels=32,
+        d_model=64,
+        d_ffn=128,
+        n_film_blocks=1,
+        n_heads=4,         # Unused; kept for config/signature compatibility
+        n_state_tokens=4,  # Unused; kept for config/signature compatibility
+        **kwargs,
+    ):
+        super().__init__()
+        self.n_agents = n_agents
+        self.state_dim = state_dim
+        self.d_model = d_model
+        self.max_channels = max_channels
+
+        # # Single projection (FiLM block handles the nonlinearity)
+        # self.state_encoder = nn.Linear(state_dim, d_model)
+        # nn.init.orthogonal_(self.state_encoder.weight, gain=1.0)
+        # nn.init.zeros_(self.state_encoder.bias)
+
+        # Two-layer encoder
+        self.state_encoder = nn.Sequential( 
+            nn.Linear(self.state_dim, d_model),
+            nn.LayerNorm(d_model),
+            nn.GELU(),
+            nn.Linear(d_model, d_model),
+        )
+        nn.init.orthogonal_(self.state_encoder[0].weight, gain=1.0)
+        nn.init.zeros_(self.state_encoder[0].bias)
+        nn.init.orthogonal_(self.state_encoder[3].weight, gain=1.0)
+        nn.init.zeros_(self.state_encoder[3].bias)
+
+        self.channel_embeddings = nn.Embedding(max_channels, d_model)
+        nn.init.orthogonal_(self.channel_embeddings.weight)
+
+        self.film_blocks = nn.ModuleList(
+            [FiLMBlockMultiLayers(d_model, d_ffn) for _ in range(n_film_blocks)]
+        )
+        self.final_norm = nn.LayerNorm(d_model)
+
+        self.head = nn.Linear(d_model, n_agents)
+        nn.init.orthogonal_(self.head.weight, gain=1.0)
+        nn.init.zeros_(self.head.bias)
+
+        # Per-channel baseline bias so channels separate on update 1
+        self.channel_bias = nn.Embedding(max_channels, n_agents)
+        nn.init.zeros_(self.channel_bias.weight)
+
+        self.register_buffer("active_indices", torch.arange(4, dtype=torch.long))
+
+    def set_active_channels(self, active_indices):
+        self.active_indices = active_indices.to(
+            device=self.active_indices.device, dtype=torch.long
+        )
+
+    def forward(self, state):
+        orig_shape = state.shape[:-1]
+        state_flat = state.view(-1, state.shape[-1])
+
+        x = self.state_encoder(state_flat)
+        ch_embs = self.channel_embeddings(self.active_indices)
+
+        for block in self.film_blocks:
+            x = block(x, ch_embs)
+
+        x_norm = self.final_norm(x)
+        ch_bias = self.channel_bias(self.active_indices).unsqueeze(0)  # (1, M, n_agents)
+        values = (self.head(x_norm) + ch_bias).transpose(1, 2)        # (B, n_agents, M)
 
         return values.view(*orig_shape, self.n_agents, ch_embs.shape[0])
