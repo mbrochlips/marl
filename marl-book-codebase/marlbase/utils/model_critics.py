@@ -471,22 +471,22 @@ class FastChannelFiLMCritic(nn.Module):
         self.d_model = d_model
         self.max_channels = max_channels
 
-        # # Single projection (FiLM block handles the nonlinearity)
-        # self.state_encoder = nn.Linear(state_dim, d_model)
-        # nn.init.orthogonal_(self.state_encoder.weight, gain=1.0)
-        # nn.init.zeros_(self.state_encoder.bias)
+        # Single projection (FiLM block handles the nonlinearity)
+        self.state_encoder = nn.Linear(state_dim, d_model)
+        nn.init.orthogonal_(self.state_encoder.weight, gain=1.0)
+        nn.init.zeros_(self.state_encoder.bias)
 
         # Two-layer encoder
-        self.state_encoder = nn.Sequential( 
-            nn.Linear(self.state_dim, d_model),
-            nn.LayerNorm(d_model),
-            nn.GELU(),
-            nn.Linear(d_model, d_model),
-        )
-        nn.init.orthogonal_(self.state_encoder[0].weight, gain=1.0)
-        nn.init.zeros_(self.state_encoder[0].bias)
-        nn.init.orthogonal_(self.state_encoder[3].weight, gain=1.0)
-        nn.init.zeros_(self.state_encoder[3].bias)
+        # self.state_encoder = nn.Sequential( 
+        #     nn.Linear(self.state_dim, d_model),
+        #     nn.LayerNorm(d_model),
+        #     nn.GELU(),
+        #     nn.Linear(d_model, d_model),
+        # )
+        # nn.init.orthogonal_(self.state_encoder[0].weight, gain=1.0)
+        # nn.init.zeros_(self.state_encoder[0].bias)
+        # nn.init.orthogonal_(self.state_encoder[3].weight, gain=1.0)
+        # nn.init.zeros_(self.state_encoder[3].bias)
 
         self.channel_embeddings = nn.Embedding(max_channels, d_model)
         nn.init.orthogonal_(self.channel_embeddings.weight)
