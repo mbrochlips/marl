@@ -9,7 +9,7 @@ algorithm:
   name: "mappo_ot"
 
   model:
-    _target_: decomp_ac.model_ot.DecompOptiMAPPONetwork
+    _target_: decomp_ac.model.MAPPOOTNetwork
     actor:
       layers:
         - 128

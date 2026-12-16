@@ -54,6 +54,13 @@ FOOD_PRESETS = {
             solo_stoch_risky,
         ]
     },
+    "3foods_alt": {
+        "food_items": [
+            coop_det,
+            coop_det_free,
+            solo_stoch_risky,
+        ]
+    },
     "4foods": {
         "food_items": [
             coop_det,

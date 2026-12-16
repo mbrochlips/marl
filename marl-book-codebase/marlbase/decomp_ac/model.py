@@ -43,7 +43,7 @@ def compute_multichannel_gae(
     returns = advantages + values
     return advantages, returns
 
-class TransformerCriticOTMAPPONetwork(nn.Module):
+class MAPPOOTNetwork(nn.Module):
     def __init__(
         self,
         obs_space,
@@ -133,7 +133,7 @@ class TransformerCriticOTMAPPONetwork(nn.Module):
                 n_film_blocks=getattr(cfg, "n_film_blocks", 2),
             )
 
-
+        # The Target Critic is no longer used! However, its kept for now:
         self.target_critic = copy.deepcopy(self.critic)
 
         # Freeze target critic parameters so they are never updated by the optimizer
@@ -292,30 +292,6 @@ class TransformerCriticOTMAPPONetwork(nn.Module):
             raw_advantages,
         )
         total_advantage = transformed_advantages.sum(dim=-1)
-
-
-        # CHANGE: Amplify positive cooperative advantages instead of shrinking negatives
-        # beta = 1.0 + coord_scores * (self.optimism_beta - 1.0)  # e.g. optimism_beta = 3.0
-        # beta_broadcast = beta.view(1, 1, 1, -1)
-
-        # transformed_advantages = torch.where(
-        #     raw_advantages > 0.0,
-        #     beta_broadcast * raw_advantages,
-        #     raw_advantages,
-        # )
-        # total_advantage = transformed_advantages.sum(dim=-1)
-
-        # # CHANGE: net advantage:
-        # net_advantage = raw_advantages.sum(dim=-1)  # (T, B, n_agents)
-        # neg_mag = (-raw_advantages).clamp(min=0.0)  # (T, B, n_agents, n_channels)
-        # alpha_eff = (neg_mag * alpha_broadcast).sum(dim=-1) / (neg_mag.sum(dim=-1) + 1e-8)
-
-        # total_advantage = torch.where(
-        #     net_advantage < 0.0,
-        #     alpha_eff * net_advantage,
-        #     net_advantage,
-        # )
-        # ####
 
         active_mask = filled_float.unsqueeze(-1).expand_as(total_advantage)
         adv_denom = active_mask.sum() + 1e-8

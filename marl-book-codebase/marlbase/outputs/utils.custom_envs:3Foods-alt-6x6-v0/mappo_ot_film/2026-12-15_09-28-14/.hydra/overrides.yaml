@@ -1,0 +1,5 @@
+- +algorithm=mappo_ot_film
+- ++algorithm.pretrained_backbone="outputs/utils.custom_envs:3Foods-6x6-v0/mappo_ot_film/2026-12-07_12-28-56_fastfilm_2layer"
+- env.name=utils.custom_envs:3Foods-alt-6x6-v0
+- env.time_limit=50
+- seed=1

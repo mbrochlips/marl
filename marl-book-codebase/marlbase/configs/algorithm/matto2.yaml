@@ -7,7 +7,7 @@ algorithm:
   name: "matto2"
 
   model:
-    _target_: decomp_ac.model.TransformerCriticOTMAPPONetwork
+    _target_: decomp_ac.model.MAPPOOTNetwork
     actor:
       layers:
         - 128
