@@ -124,7 +124,13 @@ class MAPPOOTNetwork(nn.Module):
                 n_state_tokens=getattr(cfg, "n_state_tokens", 4),
             )
         else:
-            self.critic = FastChannelFiLMCritic(
+            critic_cls = (
+                FastChannelFiLMCritic 
+                if getattr(cfg.model.critic, "film", True)
+                else FastChannelMLPCritic
+            )
+            
+            self.critic = critic_cls(
                 state_dim=sum(obs_dims),
                 n_agents=self.n_agents,
                 max_channels=self.max_channels,

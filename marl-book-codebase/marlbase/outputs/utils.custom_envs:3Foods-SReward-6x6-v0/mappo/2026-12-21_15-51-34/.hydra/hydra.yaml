@@ -122,14 +122,14 @@ hydra:
     hydra:
     - hydra.mode=RUN
     task:
-    - +algorithm=decomp_mappo_tc
-    - env.name=utils.custom_envs:3Foods-Penalty-6x6-v0
+    - +algorithm=mappo
+    - env.name=utils.custom_envs:3Foods-SReward-6x6-v0
     - env.time_limit=50
-    - seed=1
+    - seed=77
   job:
     name: run
     chdir: true
-    override_dirname: +algorithm=decomp_mappo_tc,env.name=utils.custom_envs:3Foods-Penalty-6x6-v0,env.time_limit=50,seed=1
+    override_dirname: +algorithm=mappo,env.name=utils.custom_envs:3Foods-SReward-6x6-v0,env.time_limit=50,seed=77
     id: ???
     num: ???
     config_name: default
@@ -154,9 +154,9 @@ hydra:
     - path: ''
       schema: structured
       provider: schema
-    output_dir: /zhome/36/1/204745/marl/marl-book-codebase/marlbase/outputs/utils.custom_envs:3Foods-Penalty-6x6-v0/mappo_tc/2026-10-29_14-32-09
+    output_dir: /zhome/36/1/204745/marl/marl-book-codebase/marlbase/outputs/utils.custom_envs:3Foods-SReward-6x6-v0/mappo/2026-12-21_15-51-34
     choices:
-      algorithm: decomp_mappo_tc
+      algorithm: mappo
       logger: filesystemlogger
       hydra/env: default
       hydra/callbacks: null

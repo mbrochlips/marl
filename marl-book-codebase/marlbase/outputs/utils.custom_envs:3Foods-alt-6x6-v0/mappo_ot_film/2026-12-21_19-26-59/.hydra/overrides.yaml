@@ -1,0 +1,8 @@
+- +algorithm=mappo_ot_film
+- ++algorithm.total_steps=5000000
+- ++algorithm.eval_interval=100000
+- ++algorithm.save_interval=1000000
+- ++algorithm.video_interval=1000000
+- env.name=utils.custom_envs:3Foods-alt-6x6-v0
+- env.time_limit=50
+- seed=1

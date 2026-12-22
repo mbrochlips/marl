@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
+from marlbase.utils.postprocessing.runs_to_plot import RUNS_6foods, RUNS_3foods, RUNS_3foods_alt
+
 # ==========================================
 # Configuration & Plot Settings
 # ==========================================
@@ -19,29 +21,7 @@ FIG_HEIGHT = 2
 FIG_ALPHA = 0.2
 
 # The exact runs to compare
-RUNS = [
-    {
-        "label": "OptiMAPPO",
-        "color": "#F57C00",  # Orange "color": "#388E3C",  # Green
-        "path": "outputs/utils.custom_envs_old:3Foods-SReward-6x6-v0/optimappo/2026-11-25_19-34-53/results.csv"
-    },
-    {
-        "label": "MAPPO-OT",
-        "color": "#7B1FA2",  # Purple
-        "path": "outputs/utils.custom_envs_old:3Foods-6x6-v0/mappo_ot_film/2026-11-25_16-02-31/results.csv"
-    },
-    {
-        "label": "MAPPO",
-        "color": "#D32F2F",  # Red
-        "path": "outputs/utils.custom_envs_old:3Foods-SReward-6x6-v0/mappo/2026-11-25_20-25-23/results.csv",
-    },
-    # {
-    #     "label": "MAPPO",
-    #     "color": "#D32F2F",  # Red
-    #     "path": "outputs/utils.custom_envs:3Foods-Scalar-Penalty-6x6-v0/mappo/2026-10-25_10-59-49/results.csv",
-    # },
-]
-
+RUNS = RUNS_3foods_alt
 
 def extract_env_name_from_runs(runs):
     for run in runs:
