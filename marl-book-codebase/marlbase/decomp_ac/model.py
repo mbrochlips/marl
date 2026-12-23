@@ -8,10 +8,10 @@ from torch.distributions import Categorical
 from torch import optim
 
 from marlbase.utils.models import MultiAgentIndependentNetwork, MultiAgentSharedNetwork
-from marlbase.utils.model_critics import ChannelQueryTransformerCritic, ChannelFiLMCritic, FastChannelMLPCritic, FastChannelFiLMCritic, ChannelQueryTransformerCriticTeamResidualReadout
+from marlbase.utils.model_critics import FastChannelMLPCritic, FastChannelFiLMCritic
 from marlbase.utils.utils import MultiCategorical
 from marlbase.utils.standardise_stream import RunningMeanStd
-from marlbase.utils.detectors import CoordinationDetector, DummyDetector, RiskDetector
+from marlbase.utils.detectors import CoordinationDetector, DummyDetector
 
 
 def _split_batch(splits):
