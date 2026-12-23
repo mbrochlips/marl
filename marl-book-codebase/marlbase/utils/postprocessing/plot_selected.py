@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from marlbase.utils.postprocessing.runs_to_plot import RUNS_6foods, RUNS_3foods, RUNS_3foods_alt
+from marlbase.utils.postprocessing.runs_to_plot import RUNS_6foods, RUNS_3foods, RUNS_3foods_alt, RUNS_staghunt,RUNS_climbing, RUNS_transfer
 
 # ==========================================
 # Configuration & Plot Settings
@@ -21,7 +21,7 @@ FIG_HEIGHT = 2
 FIG_ALPHA = 0.2
 
 # The exact runs to compare
-RUNS = RUNS_3foods_alt
+RUNS = RUNS_transfer
 
 def extract_env_name_from_runs(runs):
     for run in runs:
@@ -32,7 +32,7 @@ def extract_env_name_from_runs(runs):
         else:
             raw_env = Path(run["path"]).parents[2].name
 
-        normalized_env = raw_env.replace("-Scalar", "")
+        normalized_env = raw_env.replace("-SReward", "")
         clean_name = normalized_env.split(":")[-1] if ":" in normalized_env else normalized_env
         return clean_name
     return "UnknownEnv"

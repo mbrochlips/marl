@@ -1,0 +1,6 @@
+{
+  "coop_det": 0,
+  "coop_det_free": 1,
+  "solo_stoch_risky": 2,
+  "step_penalty": 3
+}

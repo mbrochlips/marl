@@ -1,0 +1,4 @@
+- +algorithm=mappo_ot_film
+- env.name=utils.custom_envs:3Foods-alt-6x6-v0
+- env.time_limit=50
+- seed=1

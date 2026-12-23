@@ -1,0 +1,8 @@
+- +algorithm=mappo
+- env.name=utils.custom_envs:Climbing-SReward-v0
+- env.time_limit=25
+- algorithm.eval_interval=100
+- algorithm.save_interval=1000
+- algorithm.video_interval=0
+- algorithm.total_steps=2000
+- seed=1

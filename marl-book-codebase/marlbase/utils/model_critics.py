@@ -526,3 +526,115 @@ class FastChannelFiLMCritic(nn.Module):
         values = (self.head(x_norm) + ch_bias).transpose(1, 2)        # (B, n_agents, M)
 
         return values.view(*orig_shape, self.n_agents, ch_embs.shape[0])
+    
+import math
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+class FastChannelFiLMQCritic(nn.Module):
+    """
+    Channel-FiLM Action-Value Critic (MAPPO-OT-FC style).
+    Outputs per-agent, per-channel, per-action Q-values:
+        (*batch_shape, n_agents, M_active, max_act_dim)
+    Uses a dueling decomposition (shared state baseline + zero-centered action offsets)
+    so state baselines and channel biases learn on every sample just like V(s).
+    """
+    def __init__(
+        self,
+        state_dim,
+        n_agents,
+        act_dims,
+        max_channels=32,
+        d_model=64,
+        d_ffn=128,
+        n_film_blocks=1,
+        **kwargs,
+    ):
+        super().__init__()
+        self.n_agents = n_agents
+        self.state_dim = state_dim
+        self.d_model = d_model
+        self.max_channels = max_channels
+
+        if isinstance(act_dims, int):
+            self.act_dims = [act_dims] * n_agents
+        else:
+            self.act_dims = list(act_dims)
+        self.max_act_dim = max(self.act_dims)
+        self.total_actions = sum(self.act_dims)
+        self.is_homogeneous = len(set(self.act_dims)) == 1
+
+        # 1. Single linear state encoder (FiLM blocks handle nonlinearity)
+        self.state_encoder = nn.Linear(state_dim, d_model)
+        nn.init.orthogonal_(self.state_encoder.weight, gain=1.0)
+        nn.init.zeros_(self.state_encoder.bias)
+
+        # 2. Universal channel basis embeddings
+        self.channel_embeddings = nn.Embedding(max_channels, d_model)
+        nn.init.orthogonal_(self.channel_embeddings.weight)
+
+        # 3. Stacked Pre-LN FiLM blocks
+        self.film_blocks = nn.ModuleList(
+            [FiLMBlockMultiLayers(d_model, d_ffn) for _ in range(n_film_blocks)]
+        )
+        self.final_norm = nn.LayerNorm(d_model)
+
+        # 4. Dueling readout: state baseline + per-channel bias + zero-init action offsets
+        self.value_head = nn.Linear(d_model, n_agents)
+        nn.init.orthogonal_(self.value_head.weight, gain=1.0)
+        nn.init.zeros_(self.value_head.bias)
+
+        self.channel_bias = nn.Embedding(max_channels, n_agents)
+        nn.init.zeros_(self.channel_bias.weight)
+
+        self.adv_head = nn.Linear(d_model, self.total_actions)
+        nn.init.zeros_(self.adv_head.weight)
+        nn.init.zeros_(self.adv_head.bias)
+
+        self.register_buffer("active_indices", torch.arange(4, dtype=torch.long))
+
+    def set_active_channels(self, active_indices):
+        self.active_indices = active_indices.to(
+            device=self.active_indices.device, dtype=torch.long
+        )
+
+    def forward(self, state):
+        orig_shape = state.shape[:-1]
+        state_flat = state.reshape(-1, state.shape[-1])
+        B = state_flat.shape[0]
+        M = self.active_indices.shape[0]
+
+        x = self.state_encoder(state_flat)
+        ch_embs = self.channel_embeddings(self.active_indices)
+
+        for block in self.film_blocks:
+            x = block(x, ch_embs)
+
+        x_norm = self.final_norm(x)  # (B, M, d_model)
+
+        # Baseline V-stream: (B, M, n_agents)
+        ch_bias = self.channel_bias(self.active_indices).unsqueeze(0)
+        base = self.value_head(x_norm) + ch_bias
+
+        # Action-offset stream: (B, M, total_actions)
+        raw_adv = self.adv_head(x_norm)
+
+        if self.is_homogeneous:
+            adv = raw_adv.view(B, M, self.n_agents, self.max_act_dim)
+            adv = adv - adv.mean(dim=-1, keepdim=True)
+            q_vals = (base.unsqueeze(-1) + adv).permute(0, 2, 1, 3)  # (B, N, M, A)
+        else:
+            adv_splits = torch.split(raw_adv, self.act_dims, dim=-1)
+            q_agents = []
+            for i, adv_i in enumerate(adv_splits):
+                adv_i = adv_i - adv_i.mean(dim=-1, keepdim=True)
+                q_i = base[:, :, i].unsqueeze(-1) + adv_i  # (B, M, A_i)
+                if self.act_dims[i] < self.max_act_dim:
+                    pad = self.max_act_dim - self.act_dims[i]
+                    q_i = F.pad(q_i, (0, pad), value=0.0)
+                q_agents.append(q_i)
+            q_vals = torch.stack(q_agents, dim=1)  # (B, N, M, A_max)
+
+        return q_vals.reshape(*orig_shape, self.n_agents, M, self.max_act_dim)

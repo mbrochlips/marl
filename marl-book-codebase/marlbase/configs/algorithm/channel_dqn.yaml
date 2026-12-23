@@ -1,0 +1,68 @@
+# @package _global_
+env:
+  parallel_envs: 16
+
+algorithm:
+  _target_: decomp_ac.train_q.main          # Point to your off-policy trainer if separate
+  name: "channel_dqn"
+
+  model:
+    _target_: decomp_ac.model_dqn.HystereticDQNNetwork
+    actor:                                # Kept for marlbase config schema; sets hidden size & sharing
+      layers:
+        - 128
+        - 128
+      parameter_sharing: True
+      use_orthogonal_init: True
+      use_rnn: False
+    critic:
+      centralised: False                  # ChannelDQN uses decentralized per-agent observations
+      optimistic_targets: True            # Enables CoordinationDetector (False -> DummyDetector)
+
+    device: "cuda"
+
+  # -------------------------------------------------------------
+  # Channel-DQN Dimensions
+  # -------------------------------------------------------------
+  critic_d_model: 128                     # Hidden dimension of the 2-layer ReLU Q-network
+  max_channels: 32                        # Basis slot capacity M_max
+
+  # -------------------------------------------------------------
+  # Autonomous Targeted Coordination Optimism (Hysteretic TD)
+  # -------------------------------------------------------------
+  optimism_alpha: 0.1                     # Weight on negative TD errors for cooperative channels
+  confidence_lambda: 0.35                 # CoordinationDetector confidence ramp rate
+
+  # -------------------------------------------------------------
+  # Exploration (Epsilon-Greedy)
+  # -------------------------------------------------------------
+  eps_start: 1.0
+  eps_end: 0.05
+  eps_decay_steps: 750000                # Linearly decay over 1M steps (use ~20000 for short Stag Hunt runs)
+
+  # -------------------------------------------------------------
+  # Optimization & Replay
+  # -------------------------------------------------------------
+  optimizer: "Adam"
+  lr: 3.e-4
+  grad_clip: 0.5
+  gamma: 0.99
+  use_proper_termination: False
+  standardise_returns: True
+
+  # Polyak averaging avoids step % interval mismatches with parallel_envs=16
+  target_update_interval_or_tau: 0.005
+
+  # Uncomment if your off-policy trainer reads replay buffer settings:
+  # buffer_size: 50000
+  # batch_size: 64
+  # training_start: 1000
+
+  # -------------------------------------------------------------
+  # Evaluation & Logging
+  # -------------------------------------------------------------
+  total_steps: 1000000
+  eval_interval: 20000
+  save_interval: 200000
+  video_interval: 200000
+  video_frames: 200

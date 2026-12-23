@@ -1,0 +1,11 @@
+- +algorithm=channel_dqn
+- env.name=utils.custom_envs:Climbing-v0
+- env.time_limit=25
+- algorithm.eval_interval=100
+- algorithm.save_interval=1000
+- algorithm.video_interval=0
+- algorithm.total_steps=2000
+- ++algorithm.training_start=128
+- ++algorithm.eps_decay_steps=1000
+- seed=1
+- seed=1

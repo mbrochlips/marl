@@ -1,0 +1,9 @@
+- +algorithm=mappo_ot_mlp
+- ++algorithm.pretrained_backbone="outputs/utils.custom_envs:3Foods-6x6-v0/mappo_ot_film/2026-12-03_09-37-35_nofilm_fast"
+- ++algorithm.total_steps=5000000
+- ++algorithm.eval_interval=100000
+- ++algorithm.save_interval=1000000
+- ++algorithm.video_interval=1000000
+- env.name=utils.custom_envs:3Foods-alt-6x6-v0
+- env.time_limit=50
+- seed=1
