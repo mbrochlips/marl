@@ -1,12 +1,10 @@
 # File: __init__.py
 
 import gymnasium as gym
-from marlbase.utils.custom_envs.foraging_nfoods import ForagingNFoods
 from marlbase.utils.custom_envs.foraging_sixfoods import ForagingSixFoods
 
-__all__ = ["ForagingNFoods", "ForagingSixFoods"]
+__all__ = ["ForagingSixFoods"]
 
-ENTRY_nfoods = "marlbase.utils.custom_envs.foraging_nfoods:ForagingNFoods"
 ENTRY_sixfoods = "marlbase.utils.custom_envs.foraging_sixfoods:ForagingSixFoods"
 ENTRY_standard = "marlbase.utils.custom_envs.foraging_standard:ForagingDecompRewardStandard"
 
@@ -176,26 +174,26 @@ gym.register(
     id="StagHunt-v0",
     entry_point=ENTRY_matrix,
     disable_env_checker=True,
-    kwargs={"game_preset": "stag_hunt", "ep_length": 25, "vector_reward": True},
+    kwargs={"game_preset": "stag_hunt", "vector_reward": True},
 )
 
 gym.register(
     id="StagHunt-SReward-v0",
     entry_point=ENTRY_matrix,
     disable_env_checker=True,
-    kwargs={"game_preset": "stag_hunt", "ep_length": 25, "vector_reward": False},
+    kwargs={"game_preset": "stag_hunt", "vector_reward": False},
 )
 
 gym.register(
     id="Climbing-v0",
     entry_point=ENTRY_matrix,
     disable_env_checker=True,
-    kwargs={"game_preset": "climbing", "ep_length": 25, "vector_reward": True},
+    kwargs={"game_preset": "climbing", "vector_reward": True},
 )
 
 gym.register(
     id="Climbing-SReward-v0",
     entry_point=ENTRY_matrix,
     disable_env_checker=True,
-    kwargs={"game_preset": "climbing", "ep_length": 25, "vector_reward": False},
+    kwargs={"game_preset": "climbing", "vector_reward": False},
 )
